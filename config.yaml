@@ -1,0 +1,68 @@
+# Single source of truth for every experiment. All seeds live here.
+# `python run_all.py` reads this file and regenerates every figure and table.
+
+seed: 20261130            # master seed; every (experiment, algorithm) seed is derived from it
+n_runs: 200               # independent simulations per algorithm (task asks for >= 200)
+n_workers: 8              # parallel processes (one job = one experiment x algorithm)
+
+# ---------------------------------------------------------------- main (stationary)
+main:
+  # 5 banner variants, hidden conversion rates in the 2%-5% range
+  arms: [0.020, 0.030, 0.035, 0.040, 0.050]
+  horizon: 1000000        # long horizon so the asymptotic regret shape is visible
+  business_horizon: 100000  # "lost conversions per 100k visitors" is read off here
+
+# ---------------------------------------------------------------- policy parameters
+policies:
+  epsilon: 0.1            # fixed epsilon-greedy
+  eps_decay_c: 2000       # epsilon_t = min(1, c / t)
+  discount_gamma: 0.9998  # discounted TS: effective memory 1/(1-gamma) = 5000 visitors
+  prior_alpha: 1.0        # Beta(1,1) = uniform prior for TS and discounted TS
+  prior_beta: 1.0
+  # classic A/B test then ship ("explore-then-commit"). Sample size per arm comes
+  # from a standard two-proportion power calculation for the smallest gap we care about.
+  ab_test:
+    baseline: 0.045       # pooled rate around the top arms
+    mde: 0.010            # minimum detectable absolute lift (4% -> 5%)
+    alpha: 0.05
+    power: 0.80
+
+# ---------------------------------------------------------------- realism scenarios
+close_arms:
+  arms: [0.030, 0.031]    # 3.0% vs 3.1%
+  horizon: 1000000
+
+nonstationary:
+  horizon: 100000
+  visitors_per_day: 7143  # 100k visitors ~= 14 days
+  novelty:
+    # a flashy new banner (arm 0) starts at 6% and decays to 2.5%; the others are stable
+    base:  [0.025, 0.030, 0.035, 0.040, 0.050]
+    boost: [0.035, 0.0, 0.0, 0.0, 0.0]
+    tau: 20000            # decay time constant, in visitors
+  weekend:
+    weekday: [0.020, 0.030, 0.035, 0.040, 0.050]
+    weekend: [0.020, 0.060, 0.035, 0.040, 0.035]   # arm 1 wins on Sat/Sun, arm 4 dips
+  gamma_sweep: [0.999, 0.9995, 0.9998, 0.9999, 1.0]
+
+delayed:
+  horizon: 100000
+  visitors_per_hour: 300
+  # mean feedback delay in hours (exponentially distributed per visitor)
+  delay_hours: [0, 1, 6, 24]
+  batch_period: 7143      # extra column: all feedback delivered once per day (nightly batch)
+
+# ---------------------------------------------------------------- stretch: contextual bandit
+contextual:
+  horizon: 100000
+  devices: [desktop, mobile, tablet]     # first entry is the baseline category in x = [1, is_mobile, is_tablet]
+  device_probs: [0.3, 0.6, 0.1]
+  rates:                                 # rows = devices, columns = the 5 banners
+    - [0.020, 0.030, 0.035, 0.040, 0.050]  # desktop: banner 4 wins (same as the main problem)
+    - [0.048, 0.030, 0.035, 0.025, 0.020]  # mobile:  banner 0 (mobile-friendly) wins
+    - [0.030, 0.030, 0.045, 0.035, 0.030]  # tablet:  banner 2 wins
+  # LinUCB exploration weight. Li et al.'s alpha = 1 + sqrt(ln(2/delta)/2) = 2.36 (delta = 0.05)
+  # assumes rewards spread over [0,1]; scaled by the Bernoulli noise sd sqrt(p(1-p)) ~= 0.2
+  # at p ~= 4% this gives alpha ~= 0.47, rounded to 0.5 (fixed before running the sweep below)
+  linucb_alpha: 0.5
+  alpha_sweep: [0.05, 0.1, 0.2, 0.5, 1.0, 2.36]
